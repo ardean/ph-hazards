@@ -3,10 +3,12 @@ package fetcher
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -17,14 +19,24 @@ import (
 	"github.com/ardean/ph-hazards/region"
 )
 
+const (
+	gdacsAttempts       = 3
+	gdacsAttemptTimeout = 15 * time.Second
+	gdacsRetryWait      = 400 * time.Millisecond
+)
+
 const gdacsSearchURL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
 
 type GDACS struct {
-	httpClient *http.Client
+	httpClient     *http.Client
+	attemptTimeout time.Duration
 }
 
 func NewGDACS() *GDACS {
-	return &GDACS{httpClient: &http.Client{Timeout: 25 * time.Second}}
+	return &GDACS{
+		httpClient:     &http.Client{Timeout: 20 * time.Second},
+		attemptTimeout: gdacsAttemptTimeout,
+	}
 }
 
 type Feeds struct {
@@ -176,20 +188,39 @@ func (c *GDACS) Collect(ctx context.Context, now time.Time) (Feeds, error) {
 		{"TS", 30},
 	}
 
+	out := make([]struct {
+		items []Hazard
+		err   error
+	}, len(specs))
+	var wg sync.WaitGroup
+	for i, spec := range specs {
+		wg.Add(1)
+		go func(i int, kind string, days int) {
+			defer wg.Done()
+			from := now.AddDate(0, 0, -days)
+			to := now.Add(48 * time.Hour)
+			items, err := c.search(ctx, kind, from, to)
+			if err != nil {
+				log.Printf("gdacs %s: %v", kind, err)
+			}
+			out[i] = struct {
+				items []Hazard
+				err   error
+			}{items, err}
+		}(i, spec.kind, spec.days)
+	}
+	wg.Wait()
+
 	var (
 		all    []Hazard
 		failed []string
 	)
-	for _, spec := range specs {
-		from := now.AddDate(0, 0, -spec.days)
-		to := now.Add(48 * time.Hour)
-		items, err := c.search(ctx, spec.kind, from, to)
-		if err != nil {
-			log.Printf("gdacs %s: %v", spec.kind, err)
+	for i, spec := range specs {
+		if out[i].err != nil {
 			failed = append(failed, spec.kind)
 			continue
 		}
-		all = append(all, items...)
+		all = append(all, out[i].items...)
 	}
 	if len(all) == 0 && len(failed) == len(specs) {
 		return Feeds{}, fmt.Errorf("gdacs: %s", strings.Join(failed, ", "))
@@ -210,7 +241,7 @@ func (c *GDACS) search(ctx context.Context, kind string, from, to time.Time) ([]
 	seen := map[string]bool{}
 	var all []Hazard
 	for page := 1; page <= 3; page++ {
-		body, err := c.get(ctx, searchURL(kind, from, to, page))
+		body, err := c.getAttempts(ctx, searchURL(kind, from, to, page), kind)
 		if err != nil {
 			return nil, err
 		}
@@ -250,10 +281,75 @@ func searchURL(kind string, from, to time.Time, page int) string {
 	return gdacsSearchURL + "?" + params.Encode()
 }
 
+func (c *GDACS) getAttempts(ctx context.Context, rawURL, label string) ([]byte, error) {
+	var last error
+	for attempt := 1; attempt <= gdacsAttempts; attempt++ {
+		if attempt > 1 {
+			if err := wait(ctx, gdacsRetryWait); err != nil {
+				return nil, err
+			}
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, c.attemptTimeout)
+		body, err := c.getOnce(attemptCtx, rawURL)
+		cancel()
+		if err == nil {
+			return body, nil
+		}
+		last = err
+		if ctx.Err() != nil || attempt == gdacsAttempts || !retryable(err) {
+			return nil, err
+		}
+		log.Printf("gdacs %s: retrying after %v", label, err)
+	}
+	return nil, last
+}
+
+func wait(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func retryable(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var status *httpStatusError
+	if errors.As(err, &status) {
+		return status.code == http.StatusTooManyRequests || status.code >= 500
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+type httpStatusError struct {
+	code int
+	body string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("status %d: %s", e.code, e.body)
+}
+
 func (c *GDACS) get(ctx context.Context, rawURL string) ([]byte, error) {
 	if !allowedGDACS(rawURL) {
 		return nil, fmt.Errorf("refusing %s", rawURL)
 	}
+	return c.getOnce(ctx, rawURL)
+}
+
+func (c *GDACS) getOnce(ctx context.Context, rawURL string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
@@ -279,7 +375,7 @@ func (c *GDACS) get(ctx context.Context, rawURL string) ([]byte, error) {
 		if len(snippet) > 160 {
 			snippet = snippet[:160]
 		}
-		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, snippet)
+		return nil, &httpStatusError{code: resp.StatusCode, body: snippet}
 	}
 	if len(body) >= 8<<20 {
 		return nil, fmt.Errorf("response too large")

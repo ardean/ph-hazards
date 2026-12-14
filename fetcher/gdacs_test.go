@@ -1,8 +1,13 @@
 package fetcher
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -152,6 +157,69 @@ func TestApplyGeometryReadsTrackConeAndWind(t *testing.T) {
 	}
 	if len(h.Wind) != 1 || !strings.Contains(h.Wind[0].Label, "km/h") || h.Wind[0].Level != "Green" {
 		t.Fatalf("wind = %#v", h.Wind)
+	}
+}
+
+func TestGetAttemptsRetriesAStallThenSucceeds(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) < 3 {
+			<-r.Context().Done()
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	client := NewGDACS()
+	client.attemptTimeout = 30 * time.Millisecond
+	body, err := client.getAttempts(context.Background(), srv.URL, "TC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"ok":true}` {
+		t.Fatalf("body = %s", body)
+	}
+	if hits.Load() != 3 {
+		t.Fatalf("hits = %d", hits.Load())
+	}
+}
+
+func TestGetAttemptsDoesNotRetryNotFound(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Error(w, "missing", http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := NewGDACS()
+	client.attemptTimeout = time.Second
+	_, err := client.getAttempts(context.Background(), srv.URL, "VO")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits = %d", hits.Load())
+	}
+}
+
+func TestRetryable(t *testing.T) {
+	if !retryable(context.DeadlineExceeded) {
+		t.Fatal("timeout should retry")
+	}
+	if retryable(context.Canceled) {
+		t.Fatal("cancel should not retry")
+	}
+	if !retryable(&httpStatusError{code: 503}) {
+		t.Fatal("503 should retry")
+	}
+	if retryable(&httpStatusError{code: 404}) {
+		t.Fatal("404 should not retry")
+	}
+	if retryable(errors.New("response too large")) {
+		t.Fatal("oversized body should not retry")
 	}
 }
 
