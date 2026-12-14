@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Philippines hazards</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101614;
+      --panel: #171e1b;
+      --line: #2c3b34;
+      --text: #e7f2eb;
+      --muted: #8ea399;
+      --quake: #fbbf24;
+      --storm: #67e8f9;
+      --flood: #38bdf8;
+      --volcano: #c4b5fd;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.4 ui-sans-serif, system-ui, sans-serif;
+    }
+    aside {
+      width: 360px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--line);
+      background: var(--panel);
+      min-height: 0;
+    }
+    header, .layers, footer { padding: 16px 18px; }
+    header { border-bottom: 1px solid var(--line); }
+    h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+    .sub, .meta, footer { color: var(--muted); }
+    .sub { margin: 0; }
+    #status { margin: 8px 0 0; min-height: 1.2em; }
+    .layers { display: flex; flex-wrap: wrap; gap: 8px 12px; border-bottom: 1px solid var(--line); }
+    .layers label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+    button.home {
+      margin-left: auto;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    #list { overflow: auto; flex: 1; padding: 8px 10px 16px; }
+    .group { margin: 12px 8px 6px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+    .empty { margin: 0 8px 10px; color: var(--muted); font-size: 14px; }
+    .item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: inherit;
+      border: 0;
+      border-radius: 10px;
+      padding: 8px;
+      cursor: pointer;
+    }
+    .item:hover, .item:focus-visible { background: #24302b; outline: none; }
+    .item strong { display: block; font-weight: 620; }
+    .row { display: flex; justify-content: space-between; gap: 8px; }
+    .badge { font-size: 12px; font-weight: 700; }
+    .badge.red { color: #fb7185; }
+    .badge.orange { color: #fdba74; }
+    .badge.green { color: #86efac; }
+    .warn {
+      margin: 8px 18px 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #3b2a14;
+      color: #fdba74;
+      font-size: 13px;
+    }
+    footer { border-top: 1px solid var(--line); font-size: 12px; }
+    #map { flex: 1; min-width: 0; background: #0c1210; }
+    .storm-icon { background: transparent; border: 0; }
+    .storm-icon span {
+      display: block;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid #ecfeff;
+      text-align: center;
+      line-height: 18px;
+      font-size: 11px;
+      font-weight: 750;
+      color: #082f2f;
+    }
+    a { color: var(--storm); }
+    @media (max-width: 800px) {
+      body { flex-direction: column; }
+      aside { width: 100%; height: 46vh; border-right: 0; border-top: 1px solid var(--line); order: 2; }
+      #map { height: 54vh; order: 1; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <header>
+      <h1>Philippines</h1>
+      <p class="sub">Earthquakes, cyclones, floods, volcanoes, tsunami alerts</p>
+      <p id="status" class="meta">Loading the latest reports…</p>
+    </header>
+    <div id="warnings"></div>
+    <div class="layers">
+      <label><input type="checkbox" data-layer="quakes" checked> Quakes</label>
+      <label><input type="checkbox" data-layer="cyclones" checked> Cyclones</label>
+      <label><input type="checkbox" data-layer="alerts" checked> Floods</label>
+      <label><input type="checkbox" data-layer="volcanoes" checked> Volcanoes</label>
+      <label><input type="checkbox" data-layer="home" checked> Home</label>
+      <button class="home" type="button" id="fit">Fit</button>
+    </div>
+    <div id="list"></div>
+    <footer>
+      Earthquakes from USGS. Cyclones, floods, volcano and tsunami alerts from GDACS.
+      Volcano pins are locations, not alert levels.
+    </footer>
+  </aside>
+  <div id="map"></div>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map', { zoomControl: true }).setView([12.2, 122.5], 6);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap',
+      maxZoom: 19
+    }).addTo(map);
+
+    const layers = {
+      quakes: L.layerGroup().addTo(map),
+      cyclones: L.layerGroup().addTo(map),
+      alerts: L.layerGroup().addTo(map),
+      volcanoes: L.layerGroup().addTo(map),
+      home: L.layerGroup().addTo(map)
+    };
+    let current = null;
+    let fitted = false;
+
+    document.querySelectorAll('.layers input').forEach((input) => {
+      input.addEventListener('change', () => {
+        const layer = layers[input.dataset.layer];
+        if (input.checked) layer.addTo(map);
+        else map.removeLayer(layer);
+      });
+    });
+    document.getElementById('fit').addEventListener('click', () => fit(current, true));
+
+    function ago(iso) {
+      const t = Date.parse(iso);
+      if (!iso || Number.isNaN(t)) return '';
+      const s = Math.max(0, Date.now() - t) / 1000;
+      if (s < 90) return 'just now';
+      if (s < 3600) return Math.round(s / 60) + 'm ago';
+      if (s < 86400) return Math.round(s / 3600) + 'h ago';
+      return Math.round(s / 86400) + 'd ago';
+    }
+
+    function whenLabel(iso) {
+      const t = Date.parse(iso);
+      if (!iso || Number.isNaN(t)) return '';
+      return new Date(t).toLocaleString();
+    }
+
+    function km(lat, lon, watch) {
+      if (!watch) return null;
+      const p = Math.PI / 180;
+      const dLat = (lat - watch.lat) * p;
+      const dLon = (lon - watch.lon) * p;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(watch.lat * p) * Math.cos(lat * p) * Math.sin(dLon / 2) ** 2;
+      return 6371 * 2 * Math.asin(Math.sqrt(a));
+    }
+
+    function safeURL(value) {
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
+      } catch (err) {}
+      return '';
+    }
+
+    function popup(lines) {
+      const node = document.createElement('div');
+      lines.forEach((line) => {
+        if (!line) return;
+        const p = document.createElement('div');
+        if (line.href) {
+          const a = document.createElement('a');
+          a.href = line.href;
+          a.target = '_blank';
+          a.rel = 'noreferrer';
+          a.textContent = line.text;
+          p.appendChild(a);
+        } else {
+          p.textContent = line.text || line;
+        }
+        node.appendChild(p);
+      });
+      return node;
+    }
+
+    function alertColor(level) {
+      const name = (level || '').toLowerCase();
+      if (name === 'red') return '#fb7185';
+      if (name === 'orange') return '#fb923c';
+      return '#34d399';
+    }
+
+    function trackColor(label) {
+      switch ((label || '').toUpperCase()) {
+        case 'HU':
+        case 'TY':
+        case 'STY':
+          return '#fb7185';
+        case 'TS':
+          return '#facc15';
+        case 'TD':
+          return '#86efac';
+        default:
+          return '#67e8f9';
+      }
+    }
+
+    function windStyle(level) {
+      const name = (level || '').toLowerCase();
+      if (name === 'red') return '#fb7185';
+      if (name === 'orange') return '#fb923c';
+      return '#38bdf8';
+    }
+
+    function quakeColor(mag) {
+      if (mag >= 6) return '#fb7185';
+      if (mag >= 5) return '#fb923c';
+      if (mag >= 4) return '#fbbf24';
+      return '#a3e635';
+    }
+
+    function ring(points) {
+      return (points || []).map((p) => [p.lat, p.lon]);
+    }
+
+    function draw(data) {
+      Object.values(layers).forEach((layer) => layer.clearLayers());
+      const watch = data.watch || {};
+
+      if (Number.isFinite(watch.lat) && Number.isFinite(watch.lon) && watch.radiusKm) {
+        L.circle([watch.lat, watch.lon], {
+          radius: watch.radiusKm * 1000,
+          color: '#1e293b',
+          weight: 1,
+          dashArray: '4 6',
+          fillColor: '#1e293b',
+          fillOpacity: 0.04
+        }).addTo(layers.home);
+        L.circleMarker([watch.lat, watch.lon], {
+          radius: 5,
+          color: '#0f172a',
+          weight: 2,
+          fillColor: '#e2e8f0',
+          fillOpacity: 1
+        }).bindPopup(popup([
+          'Home',
+          'Discord alerts from M' + Number(watch.alertMagnitude).toFixed(1) + ' inside this circle'
+        ])).addTo(layers.home);
+      }
+
+      (data.volcanoes || []).forEach((volcano) => {
+        L.circleMarker([volcano.lat, volcano.lon], {
+          radius: 5,
+          color: '#ddd6fe',
+          weight: 1,
+          fillColor: '#7c3aed',
+          fillOpacity: 0.9
+        }).bindPopup(popup([
+          volcano.name,
+          volcano.where,
+          'Location only. A live eruption shows up as its own alert.'
+        ])).addTo(layers.volcanoes);
+      });
+
+      (data.earthquakes || []).forEach((quake) => {
+        const distance = km(quake.lat, quake.lon, watch);
+        L.circleMarker([quake.lat, quake.lon], {
+          radius: Math.max(5, quake.magnitude * 2.1),
+          color: quake.inWatch ? '#0f172a' : quakeColor(quake.magnitude),
+          weight: quake.inWatch ? 2 : 1,
+          fillColor: quakeColor(quake.magnitude),
+          fillOpacity: 0.85
+        }).bindPopup(popup([
+          'M' + quake.magnitude.toFixed(1) + ' ' + (quake.place || ''),
+          whenLabel(quake.time) + (quake.depthKm ? ' · depth ' + Math.round(quake.depthKm) + ' km' : ''),
+          distance == null ? '' : Math.round(distance) + ' km from home' + (quake.inWatch ? ' · inside the alert circle' : ''),
+          safeURL(quake.url) ? { href: safeURL(quake.url), text: 'USGS' } : ''
+        ])).addTo(layers.quakes);
+      });
+
+      (data.alerts || []).forEach((item) => addAlert(item, watch));
+      (data.cyclones || []).forEach((storm) => addCyclone(storm, watch));
+    }
+
+    function addAlert(item, watch) {
+      const distance = km(item.lat, item.lon, watch);
+      const color = item.type === 'VO' ? '#c4b5fd' : '#38bdf8';
+      if (item.area && item.area.length > 2) {
+        L.polygon(ring(item.area), {
+          color: color,
+          weight: 1,
+          fillColor: color,
+          fillOpacity: 0.18
+        }).addTo(layers.alerts);
+      }
+      L.circleMarker([item.lat, item.lon], {
+        radius: 7,
+        color: '#f8fafc',
+        weight: 1,
+        fillColor: color,
+        fillOpacity: 0.95
+      }).bindPopup(popup(detailLines(item, distance))).addTo(layers.alerts);
+    }
+
+    function addCyclone(storm, watch) {
+      const distance = km(storm.lat, storm.lon, watch);
+      const dash = storm.current ? null : '6 6';
+      (storm.wind || []).forEach((poly) => {
+        const color = windStyle(poly.level);
+        L.polygon(ring(poly.points), {
+          color: color,
+          weight: 1,
+          opacity: 0.7,
+          fillColor: color,
+          fillOpacity: 0.12,
+          dashArray: dash
+        }).bindPopup(popup([storm.name, poly.label + ' wind'])).addTo(layers.cyclones);
+      });
+      if (storm.cone && storm.cone.length > 2) {
+        L.polygon(ring(storm.cone), {
+          color: '#94a3b8',
+          weight: 1,
+          dashArray: '4 6',
+          fillColor: '#94a3b8',
+          fillOpacity: 0.08
+        }).addTo(layers.cyclones);
+      }
+      (storm.tracks || []).forEach((track) => {
+        for (let i = 1; i < track.length; i++) {
+          L.polyline([[track[i - 1].lat, track[i - 1].lon], [track[i].lat, track[i].lon]], {
+            color: trackColor(track[i].label || track[i - 1].label),
+            weight: 3,
+            opacity: storm.current ? 0.95 : 0.55,
+            dashArray: dash
+          }).addTo(layers.cyclones);
+        }
+      });
+      const icon = L.divIcon({
+        className: 'storm-icon',
+        html: '<span style="background:' + alertColor(storm.alert) + '">C</span>',
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      });
+      L.marker([storm.lat, storm.lon], { icon: icon })
+        .bindPopup(popup(detailLines(storm, distance)))
+        .addTo(layers.cyclones);
+    }
+
+    function detailLines(item, distance) {
+      const state = item.current ? 'Active' : 'Ended';
+      return [
+        item.name + ' · ' + state,
+        (item.alert ? item.alert + ' alert' : '') + (item.severity ? ' · ' + item.severity : ''),
+        [whenLabel(item.from), whenLabel(item.to)].filter(Boolean).join(' – '),
+        item.country || '',
+        distance == null ? '' : Math.round(distance) + ' km from home',
+        safeURL(item.report) ? { href: safeURL(item.report), text: 'GDACS report' } : ''
+      ];
+    }
+
+    function fit(data, force) {
+      if (!data || (fitted && !force)) return;
+      const bounds = L.latLngBounds([[4.2, 116.0], [21.4, 127.0]]);
+      (data.cyclones || []).forEach((storm) => {
+        if (Number.isFinite(storm.lat)) bounds.extend([storm.lat, storm.lon]);
+        (storm.tracks || []).forEach((track) => track.forEach((p) => bounds.extend([p.lat, p.lon])));
+      });
+      map.fitBounds(bounds, { padding: [28, 28] });
+      fitted = true;
+    }
+
+    function badge(level) {
+      const span = document.createElement('span');
+      span.className = 'badge ' + (level || '').toLowerCase();
+      span.textContent = level || '';
+      return span;
+    }
+
+    function addGroup(parent, title) {
+      const h = document.createElement('div');
+      h.className = 'group';
+      h.textContent = title;
+      parent.appendChild(h);
+    }
+
+    function addEmpty(parent, text) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = text;
+      parent.appendChild(p);
+    }
+
+    function addItem(parent, item, watch) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'item';
+      const row = document.createElement('div');
+      row.className = 'row';
+      const name = document.createElement('strong');
+      name.textContent = item.name || item.place || item.type;
+      row.appendChild(name);
+      if (item.alert) row.appendChild(badge(item.alert));
+      button.appendChild(row);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const distance = km(item.lat, item.lon, watch);
+      const bits = [];
+      if (item.magnitude) bits.push('M' + item.magnitude.toFixed(1));
+      if (item.severity) bits.push(item.severity);
+      if (item.current === false) bits.push('ended ' + ago(item.to));
+      else if (item.current) bits.push('active');
+      else if (item.time) bits.push(ago(item.time));
+      if (distance != null) bits.push(Math.round(distance) + ' km from home');
+      if (item.inWatch) bits.push('in alert circle');
+      meta.textContent = bits.filter(Boolean).join(' · ');
+      button.appendChild(meta);
+      button.addEventListener('click', () => {
+        map.flyTo([item.lat, item.lon], Math.max(map.getZoom(), 7));
+      });
+      parent.appendChild(button);
+    }
+
+    function renderList(data) {
+      const list = document.getElementById('list');
+      const scroll = list.scrollTop;
+      list.replaceChildren();
+      const watch = data.watch || {};
+      addGroup(list, 'Cyclones');
+      if (!data.cyclones || !data.cyclones.length) addEmpty(list, 'No cyclone in the Philippine area.');
+      (data.cyclones || []).forEach((item) => addItem(list, item, watch));
+
+      addGroup(list, 'Floods, volcanoes, tsunami');
+      if (!data.alerts || !data.alerts.length) {
+        addEmpty(list, 'Nothing from the last ' + (watch.floodDays || 14) + ' days, or a volcano eruption in the last ' + (watch.volcanoDays || 90) + '.');
+      }
+      (data.alerts || []).forEach((item) => addItem(list, item, watch));
+
+      addGroup(list, 'Earthquakes');
+      const mag = Number(watch.mapMagnitude || 3).toFixed(1);
+      if (!data.earthquakes || !data.earthquakes.length) {
+        addEmpty(list, 'No M' + mag + '+ quake in the last ' + (watch.quakeDays || 7) + ' days.');
+      }
+      (data.earthquakes || []).forEach((quake) => {
+        addItem(list, {
+          name: quake.place || 'Earthquake',
+          lat: quake.lat,
+          lon: quake.lon,
+          magnitude: quake.magnitude,
+          time: quake.time,
+          inWatch: quake.inWatch
+        }, watch);
+      });
+      list.scrollTop = scroll;
+    }
+
+    function renderWarnings(warnings) {
+      const box = document.getElementById('warnings');
+      box.replaceChildren();
+      (warnings || []).forEach((text) => {
+        const p = document.createElement('p');
+        p.className = 'warn';
+        p.textContent = text;
+        box.appendChild(p);
+      });
+    }
+
+    function apply(data) {
+      current = data;
+      draw(data);
+      renderList(data);
+      renderWarnings(data.warnings);
+      const ready = data.updated && !String(data.updated).startsWith('0001');
+      const status = document.getElementById('status');
+      if (!ready) {
+        status.textContent = 'Waiting for the first update…';
+        return;
+      }
+      status.textContent = 'Updated ' + ago(data.updated);
+      if (!fitted) fit(data, false);
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch('/api/snapshot', { cache: 'no-store' });
+        if (!res.ok) throw new Error('status ' + res.status);
+        apply(await res.json());
+      } catch (err) {
+        document.getElementById('status').textContent = 'Could not refresh the map.';
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 30000);
+  </script>
+</body>
+</html>

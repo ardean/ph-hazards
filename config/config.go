@@ -3,6 +3,7 @@ package config
 import (
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,12 @@ type Config struct {
 	NotifyStartupShutdown bool
 	StateFile             string
 	Hostname              string
+	MapAddr               string
+	MapPublicURL          string
+	MapMinMagnitude       float64
+	MapLookback           time.Duration
+	MapRefresh            time.Duration
+	HazardStateFile       string
 }
 
 type DiscordConfig struct {
@@ -53,6 +60,18 @@ func Load() Config {
 		NotifyStartupShutdown: loadBool("NOTIFY_STARTUP_SHUTDOWN", true),
 		StateFile:             loadStateFile(),
 		Hostname:              loadHostname(),
+		MapAddr:               loadMapAddr(),
+		MapPublicURL:          strings.TrimSpace(os.Getenv("MAP_PUBLIC_URL")),
+		MapMinMagnitude:       loadFloat("MAP_MIN_MAGNITUDE", 3.0),
+		MapLookback:           loadDuration("MAP_LOOKBACK", 7*24*time.Hour),
+		MapRefresh:            loadDuration("MAP_REFRESH", 5*time.Minute),
+	}
+	cfg.HazardStateFile = loadHazardStateFile(cfg.StateFile)
+	if cfg.MapRefresh <= 0 {
+		cfg.MapRefresh = 5 * time.Minute
+	}
+	if cfg.MapLookback <= 0 {
+		cfg.MapLookback = 7 * 24 * time.Hour
 	}
 
 	if containsMethod(methods, "discord") {
@@ -140,6 +159,24 @@ func loadStateFile() string {
 	raw := os.Getenv("STATE_FILE")
 	if raw == "" {
 		return "data/seen_events.json"
+	}
+	return raw
+}
+
+func loadHazardStateFile(stateFile string) string {
+	if raw := os.Getenv("HAZARD_STATE_FILE"); raw != "" {
+		return raw
+	}
+	return filepath.Join(filepath.Dir(stateFile), "seen_hazards.json")
+}
+
+func loadMapAddr() string {
+	raw := strings.TrimSpace(os.Getenv("MAP_ADDR"))
+	if raw == "" {
+		return ":8080"
+	}
+	if strings.EqualFold(raw, "off") {
+		return ""
 	}
 	return raw
 }

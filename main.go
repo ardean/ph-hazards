@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -13,8 +15,10 @@ import (
 	"github.com/ardean/earthquake-notifier/config"
 	"github.com/ardean/earthquake-notifier/fetcher"
 	"github.com/ardean/earthquake-notifier/format"
+	"github.com/ardean/earthquake-notifier/hazards"
 	"github.com/ardean/earthquake-notifier/notify"
 	"github.com/ardean/earthquake-notifier/store"
+	"github.com/ardean/earthquake-notifier/web"
 	"github.com/joho/godotenv"
 )
 
@@ -66,6 +70,23 @@ func run() string {
 	tracker := alert.NewTracker(seen)
 	client := fetcher.NewClient(cfg.Watch, cfg.MinMagnitude)
 
+	hazardState, err := hazards.LoadState(cfg.HazardStateFile)
+	if err != nil {
+		return fmt.Sprintf("failed to load hazard state: %v", err)
+	}
+	hazardTracker := hazards.NewTracker(hazardState)
+	board := hazards.NewBoard(cfg, client, fetcher.NewGDACS())
+	var mapSrv *http.Server
+	if cfg.MapAddr != "" {
+		mapSrv = web.Start(cfg.MapAddr, board)
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = mapSrv.Shutdown(ctx)
+		}()
+		log.Printf("map listening on %s", cfg.MapAddr)
+	}
+
 	var lastCheck time.Time
 	runCheck := func() {
 		lastCheck = runEarthquakeCheck(cfg, client, tracker, notifier, stateStore, lastCheck)
@@ -79,6 +100,7 @@ func run() string {
 
 	notifyLifecycle(notifier, cfg, formatStartupMessage(cfg))
 	runCheck()
+	go runHazardChecks(cfg, board, hazardTracker, notifier)
 
 	go runPeriodicChecks(runCheck, cfg.CheckInterval)
 
@@ -87,6 +109,36 @@ func run() string {
 	sig := <-stop
 	exitReason = fmt.Sprintf("shutdown (%s)", sig)
 	return ""
+}
+
+func runHazardChecks(cfg config.Config, board *hazards.Board, tracker *hazards.Tracker, notifier *notify.Manager) {
+	refresh := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		messages, err := board.Refresh(ctx, tracker)
+		if err != nil {
+			log.Printf("map: refresh: %v", err)
+		}
+		if len(messages) > 0 {
+			log.Printf("map: notifying for %d hazard(s)", len(messages))
+			for _, msg := range messages {
+				notifier.Send(msg)
+			}
+		}
+		if err := hazards.SaveState(cfg.HazardStateFile, tracker.Snapshot()); err != nil {
+			log.Printf("map: save hazards: %v", err)
+		}
+	}
+
+	refresh()
+	if cfg.MapRefresh <= 0 {
+		return
+	}
+	ticker := time.NewTicker(cfg.MapRefresh)
+	defer ticker.Stop()
+	for range ticker.C {
+		refresh()
+	}
 }
 
 func runPeriodicChecks(runCheck func(), interval time.Duration) {
@@ -147,9 +199,13 @@ func runEarthquakeCheck(
 }
 
 func formatStartupMessage(cfg config.Config) string {
-	return fmt.Sprintf("Earthquake watcher started — monitoring within %.0f km of %.4f, %.4f (M%.1f+) every %s via %s",
+	msg := fmt.Sprintf("Earthquake watcher started — monitoring within %.0f km of %.4f, %.4f (M%.1f+) every %s via %s",
 		cfg.Watch.RadiusKm, cfg.Watch.Latitude, cfg.Watch.Longitude,
 		cfg.MinMagnitude, format.Duration(cfg.CheckInterval), notify.FormatMethods(cfg.NotifyMethods))
+	if cfg.MapPublicURL != "" {
+		msg += ". Map: " + cfg.MapPublicURL
+	}
+	return msg
 }
 
 func formatShutdownMessage(reason string) string {

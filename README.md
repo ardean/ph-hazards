@@ -11,6 +11,8 @@ Polls the [USGS Earthquake API](https://earthquake.usgs.gov/fdsnws/event/1/) and
 - Re-notifies when magnitude changes by 0.2 or more
 - Ignores events older than `MAX_EVENT_AGE` (including USGS edits to old records)
 - Batches multiple events from one check into a single message
+- Philippines hazard map: earthquakes, cyclones, floods, volcanoes, and tsunami alerts
+- Discord also reports a new cyclone in the Philippine area, and an orange or red flood, volcano, or tsunami alert
 - Docker image published to GHCR on push to `main`
 
 ## Quick start
@@ -65,6 +67,23 @@ All settings are read from environment variables. See `.env.example` for a templ
 | `NOTIFY_STARTUP_SHUTDOWN` | No | `true` | Send messages when the watcher starts/stops |
 | `STATE_FILE` | No | `data/seen_events.json` | Path to persisted seen-event state |
 | `SERVER_HOSTNAME` | No | system hostname | Prefix added to notification messages |
+| `MAP_ADDR` | No | `:8080` | HTTP address for the Philippines map. `off` disables it |
+| `MAP_PUBLIC_URL` | No | — | Link included in the startup message, for example `https://hazards.sattler.haus` |
+| `MAP_MIN_MAGNITUDE` | No | `3.0` | Smallest earthquake drawn on the map. Discord still uses `MIN_MAGNITUDE` |
+| `MAP_LOOKBACK` | No | `168h` | How much earthquake history the map shows |
+| `MAP_REFRESH` | No | `5m` | How often the map refreshes cyclones and other hazards |
+| `HAZARD_STATE_FILE` | No | next to `STATE_FILE` | Seen cyclone and alert ids, so a restart does not repeat them |
+
+## Map
+
+Open `http://<host>:8080`. The map is centered on the Philippines.
+
+- Earthquakes come from USGS, for the whole country plus the Discord watch circle, at `MAP_MIN_MAGNITUDE`.
+- Cyclones, floods, volcano eruptions, and tsunami alerts come from [GDACS](https://www.gdacs.org/). Cyclone tracks include the wind swath and the uncertainty cone when GDACS publishes them.
+- Volcano pins are summit locations. A pin is not an alert level. A GDACS eruption is a separate marker.
+- The home circle is the existing Discord earthquake watch (`WATCH_*`, `MIN_MAGNITUDE`).
+
+Discord still sends earthquakes inside that circle. It also sends a message when a cyclone enters the Philippine area, when a cyclone's GDACS alert gets worse, and when a flood, volcano, or tsunami alert is orange or red. The first start reports orange and red alerts already in progress and stays quiet about anything already green.
 
 ## Discord setup
 

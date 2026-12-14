@@ -24,6 +24,8 @@ USER eqnotifier
 
 ENV STATE_FILE=/data/seen_events.json
 
+EXPOSE 8080
+
 VOLUME /data
 
 CMD ["./earthquake-notifier"]
