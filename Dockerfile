@@ -6,21 +6,21 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/earthquake-notifier .
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/ph-hazards .
 
 FROM alpine:3.21
 
-RUN addgroup -S eqnotifier && adduser -S eqnotifier -G eqnotifier && \
+RUN addgroup -S phhazards && adduser -S phhazards -G phhazards && \
     apk add --no-cache ca-certificates && \
     mkdir -p /data
 
 WORKDIR /app
 
-COPY --from=builder /out/earthquake-notifier ./earthquake-notifier
+COPY --from=builder /out/ph-hazards ./ph-hazards
 
-RUN chown -R eqnotifier:eqnotifier /app /data
+RUN chown -R phhazards:phhazards /app /data
 
-USER eqnotifier
+USER phhazards
 
 ENV STATE_FILE=/data/seen_events.json
 
@@ -28,4 +28,4 @@ EXPOSE 8080
 
 VOLUME /data
 
-CMD ["./earthquake-notifier"]
+CMD ["./ph-hazards"]

@@ -29,7 +29,7 @@ func TestParseSearchStringFlags(t *testing.T) {
 	  "type": "FeatureCollection",
 	  "features": [{
 	    "type": "Feature",
-	    "geometry": {"type": "Point", "coordinates": [125.2, 6.7]},
+	    "geometry": {"type": "Point", "coordinates": [120.9842, 14.5995]},
 	    "properties": {
 	      "eventtype": "FL",
 	      "eventid": 42,
@@ -62,7 +62,7 @@ func TestParseSearchStringFlags(t *testing.T) {
 	if item.Severity != "Moderate flood" {
 		t.Fatalf("severity = %q", item.Severity)
 	}
-	if item.Lat != 6.7 || item.Lon != 125.2 {
+	if item.Lat != 14.5995 || item.Lon != 120.9842 {
 		t.Fatalf("point = %v,%v", item.Lat, item.Lon)
 	}
 	now := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)

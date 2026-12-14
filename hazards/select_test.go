@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ardean/earthquake-notifier/config"
-	"github.com/ardean/earthquake-notifier/fetcher"
+	"github.com/ardean/ph-hazards/config"
+	"github.com/ardean/ph-hazards/fetcher"
 )
 
 func TestCollapseVolcanoesKeepsLatest(t *testing.T) {
@@ -33,7 +33,7 @@ func TestCandidatesSkipGreenFloodsAndEndedEvents(t *testing.T) {
 
 func TestObserveSeedsThenNotifiesNewCyclone(t *testing.T) {
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
-	watch := config.WatchArea{Latitude: 6.7, Longitude: 125.2, RadiusKm: 400}
+	watch := config.WatchArea{Latitude: 14.5995, Longitude: 120.9842, RadiusKm: 100}
 	tracker := NewTracker(State{})
 	green := fetcher.Hazard{Type: "TC", ID: "TC-1", Name: "Tropical Cyclone TEST", Alert: "Green", Score: 1, Current: true, Lat: 10, Lon: 130}
 	red := fetcher.Hazard{Type: "FL", ID: "FL-1", Name: "Flood in Philippines", Alert: "Red", Score: 3, Current: true, Lat: 14.5, Lon: 121}

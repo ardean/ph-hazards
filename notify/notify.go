@@ -6,7 +6,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/ardean/earthquake-notifier/config"
+	"github.com/ardean/ph-hazards/config"
 )
 
 type Notifier interface {

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ardean/earthquake-notifier/region"
+	"github.com/ardean/ph-hazards/region"
 )
 
 const gdacsSearchURL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH"
@@ -258,7 +258,7 @@ func (c *GDACS) get(ctx context.Context, rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "earthquake-notifier")
+	req.Header.Set("User-Agent", "ph-hazards")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req)

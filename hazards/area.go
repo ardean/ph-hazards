@@ -3,8 +3,8 @@ package hazards
 import (
 	"math"
 
-	"github.com/ardean/earthquake-notifier/config"
-	"github.com/ardean/earthquake-notifier/region"
+	"github.com/ardean/ph-hazards/config"
+	"github.com/ardean/ph-hazards/region"
 )
 
 func quakeBox(watch config.WatchArea) region.Box {

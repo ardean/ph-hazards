@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ardean/earthquake-notifier/config"
-	"github.com/ardean/earthquake-notifier/fetcher"
-	"github.com/ardean/earthquake-notifier/filter"
+	"github.com/ardean/ph-hazards/config"
+	"github.com/ardean/ph-hazards/fetcher"
+	"github.com/ardean/ph-hazards/filter"
 )
 
 type Board struct {

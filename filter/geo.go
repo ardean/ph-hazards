@@ -3,8 +3,8 @@ package filter
 import (
 	"math"
 
-	"github.com/ardean/earthquake-notifier/config"
-	"github.com/ardean/earthquake-notifier/fetcher"
+	"github.com/ardean/ph-hazards/config"
+	"github.com/ardean/ph-hazards/fetcher"
 )
 
 const earthRadiusKm = 6371.0

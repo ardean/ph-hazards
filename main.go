@@ -11,14 +11,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ardean/earthquake-notifier/alert"
-	"github.com/ardean/earthquake-notifier/config"
-	"github.com/ardean/earthquake-notifier/fetcher"
-	"github.com/ardean/earthquake-notifier/format"
-	"github.com/ardean/earthquake-notifier/hazards"
-	"github.com/ardean/earthquake-notifier/notify"
-	"github.com/ardean/earthquake-notifier/store"
-	"github.com/ardean/earthquake-notifier/web"
+	"github.com/ardean/ph-hazards/alert"
+	"github.com/ardean/ph-hazards/config"
+	"github.com/ardean/ph-hazards/fetcher"
+	"github.com/ardean/ph-hazards/format"
+	"github.com/ardean/ph-hazards/hazards"
+	"github.com/ardean/ph-hazards/notify"
+	"github.com/ardean/ph-hazards/store"
+	"github.com/ardean/ph-hazards/web"
 	"github.com/joho/godotenv"
 )
 

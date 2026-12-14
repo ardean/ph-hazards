@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ardean/earthquake-notifier/config"
-	"github.com/ardean/earthquake-notifier/region"
+	"github.com/ardean/ph-hazards/config"
+	"github.com/ardean/ph-hazards/region"
 )
 
 const usgsQueryURL = "https://earthquake.usgs.gov/fdsnws/event/1/query"

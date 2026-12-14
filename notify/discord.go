@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ardean/earthquake-notifier/config"
+	"github.com/ardean/ph-hazards/config"
 )
 
 type Discord struct {

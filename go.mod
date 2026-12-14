@@ -1,4 +1,4 @@
-module github.com/ardean/earthquake-notifier
+module github.com/ardean/ph-hazards
 
 go 1.22
 

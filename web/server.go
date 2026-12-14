@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ardean/earthquake-notifier/hazards"
+	"github.com/ardean/ph-hazards/hazards"
 )
 
 //go:embed map.html

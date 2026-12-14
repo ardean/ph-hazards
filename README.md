@@ -1,4 +1,4 @@
-# earthquake-notifier
+# ph-hazards
 
 Polls the [USGS Earthquake API](https://earthquake.usgs.gov/fdsnws/event/1/) and sends alerts when earthquakes occur within a configurable radius of a watch point.
 
@@ -29,20 +29,20 @@ go run .
 ### Docker
 
 ```bash
-docker build -t earthquake-notifier .
-docker run -d --name earthquake-notifier \
+docker build -t ph-hazards .
+docker run -d --name ph-hazards \
   --env-file .env \
-  -v earthquake-notifier-data:/data \
-  earthquake-notifier
+  -v ph-hazards-data:/data \
+  ph-hazards
 ```
 
 Pre-built image:
 
 ```bash
-docker run -d --name earthquake-notifier \
+docker run -d --name ph-hazards \
   --env-file .env \
-  -v earthquake-notifier-data:/data \
-  ghcr.io/ardean/earthquake-notifier:latest
+  -v ph-hazards-data:/data \
+  ghcr.io/ardean/ph-hazards:latest
 ```
 
 Mount `/data` (or set `STATE_FILE`) so seen-event state survives restarts.
@@ -68,7 +68,7 @@ All settings are read from environment variables. See `.env.example` for a templ
 | `STATE_FILE` | No | `data/seen_events.json` | Path to persisted seen-event state |
 | `SERVER_HOSTNAME` | No | system hostname | Prefix added to notification messages |
 | `MAP_ADDR` | No | `:8080` | HTTP address for the Philippines map. `off` disables it |
-| `MAP_PUBLIC_URL` | No | — | Link included in the startup message, for example `https://hazards.sattler.haus` |
+| `MAP_PUBLIC_URL` | No | — | Link included in the startup message, for example `https://example.com` |
 | `MAP_MIN_MAGNITUDE` | No | `3.0` | Smallest earthquake drawn on the map. Discord still uses `MIN_MAGNITUDE` |
 | `MAP_LOOKBACK` | No | `168h` | How much earthquake history the map shows |
 | `MAP_REFRESH` | No | `5m` | How often the map refreshes cyclones and other hazards |
